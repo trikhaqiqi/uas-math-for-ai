@@ -1,0 +1,534 @@
+\documentclass[conference]{IEEEtran}
+\IEEEoverridecommandlockouts
+
+\usepackage{amsmath,amssymb}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{tabularx}
+\usepackage{array}
+\usepackage{xcolor}
+\usepackage[hidelinks]{hyperref}
+
+\graphicspath{{../figures/}}
+
+\newcommand{\E}{\mathbb{E}}
+\newcommand{\Var}{\operatorname{Var}}
+\newcommand{\KL}{D_{\mathrm{KL}}}
+\newcommand{\MSE}{\mathrm{MSE}}
+\newcommand{\Bias}{\mathrm{Bias}}
+
+\begin{document}
+
+\title{\fontsize{17}{21}\selectfont Estimation, Uncertainty, and Conclusions from Random Measurements:\\
+Derivations Checked by Vectorised Monte Carlo Simulation}
+
+\author{\IEEEauthorblockN{M. Ilyas Tri Khaqiqi}
+\IEEEauthorblockA{23526019\\
+Informatics Engineering, School of Electrical Engineering and Informatics (STEI)\\
+Mathematics for AI \& Machine Learning, UAS Take-Home}}
+
+\maketitle
+
+\begin{abstract}
+We derive closed-form results for five problems in probability and statistical inference and test each one
+against a synthetic simulation whose true parameters are known. The problems cover Bayes' theorem for a sensor
+alarm, the sampling distribution of the mean and the central limit theorem (CLT), maximum-likelihood (MLE) and
+maximum-a-posteriori (MAP) estimation of a normal mean, the two-sided $Z$-test, and entropy, cross-entropy and
+Kullback--Leibler (KL) divergence for Bernoulli models. Every prediction is written before its simulation runs;
+every simulation draws all replications at once as an $(R,n)$ matrix from \texttt{default\_rng(2026)} and reports
+Monte Carlo (MC) standard errors. Nearly all compared quantities fall within two standard errors of theory; three
+random events produce deviations of $2.0\sigma$ to $2.4\sigma$, which are reported unadjusted and traced to MC
+noise. The
+analysis yields an explicit condition for MAP to beat MLE in mean squared error,
+$(m_0-\mu)^2 < 2\tau^2+\sigma^2/n$, and shows numerically that minimising empirical cross-entropy reproduces the MLE
+replication by replication.
+\end{abstract}
+
+\begin{IEEEkeywords}
+Bayes' theorem, central limit theorem, maximum likelihood, MAP estimation, hypothesis testing, statistical power,
+KL divergence, Monte Carlo simulation
+\end{IEEEkeywords}
+
+% =====================================================================
+\section{Introduction}
+Each problem is treated in the same order: (i) derive the quantity in closed form, (ii) state a prediction of its
+direction and size, together with the MC tolerance expected around it, (iii) simulate with known parameters, and
+(iv) compare. Code serves only to check the mathematics; all estimators, test statistics, bias and MSE functions
+are written from scratch in NumPy~\cite{harris2020numpy}, figures use Matplotlib~\cite{hunter2007matplotlib}, and
+$\Phi$ is computed from \texttt{math.erf}. The notebook asserts at runtime that no statistical or ML library is
+loaded. Section~\ref{sec:theory} gives the derivations, Section~\ref{sec:design} the experimental design,
+Section~\ref{sec:results} results and analysis, and Section~\ref{sec:limits} limitations.
+
+% =====================================================================
+\section{Formulation and Derivations}\label{sec:theory}
+
+\subsection{Bayes' theorem for a sensor alarm (A)}
+Let $D$ be a fault, $A$ an alarm, $\pi=P(D)=0.02$, sensitivity $P(A\mid D)=0.95$ and false-alarm rate
+$P(A\mid D^c)=0.08$. Since $\{D,D^c\}$ partitions the sample space, the law of total probability and Bayes'
+theorem give
+\begin{equation}
+P(A)=P(A\mid D)\pi+P(A\mid D^c)(1-\pi)=0.0974,
+\end{equation}
+\begin{equation}
+P(D\mid A)=\frac{P(A\mid D)\pi}{P(A)}=\frac{0.019}{0.0974}=0.1951 .
+\end{equation}
+With likelihood ratio $\Lambda=0.95/0.08=11.875$, posterior odds equal $\Lambda$ times prior odds, so
+\begin{align}
+f(\pi)&=P(D\mid A)=\frac{\Lambda\pi}{1+(\Lambda-1)\pi},\label{eq:fpi}\\
+f'(\pi)&=\frac{\Lambda}{(1+(\Lambda-1)\pi)^2}>0,\qquad f''(\pi)<0 .\nonumber
+\end{align}
+$f$ is increasing and concave; $f(\pi)\approx\Lambda\pi$ for $\pi\ll 1/(\Lambda-1)=0.092$;
+$f=0.5$ at $\pi^\ast=1/(1+\Lambda)=0.0777$; and $\operatorname{logit}f=\operatorname{logit}\pi+\ln\Lambda$.
+For two alarms that are \emph{conditionally independent given the fault state},
+$P(A_1,A_2\mid D)=P(A_1\mid D)P(A_2\mid D)$ and likewise under $D^c$, so the joint likelihood ratio is
+$\Lambda^2=141.0$, the posterior odds are $\Lambda^2\pi/(1-\pi)=2.878$, and $P(D\mid A_1,A_2)=0.7421$.
+
+\subsection{Sampling distribution of the mean (B)}
+For $X_1,\dots,X_n$ with mean $\mu$ and variance $\sigma^2$, linearity gives $\E[\bar X]=\mu$ without any
+independence assumption. For the variance,
+\begin{equation}
+\Var(\bar X)=\frac{1}{n^2}\Bigl[\sum_i\Var(X_i)+2\sum_{i<j}\operatorname{Cov}(X_i,X_j)\Bigr]=\frac{\sigma^2}{n},
+\end{equation}
+where independence enters only through $\operatorname{Cov}(X_i,X_j)=\E[X_iX_j]-\E[X_i]\E[X_j]=0$. Under a common
+correlation $\rho>0$ the result becomes $\frac{\sigma^2}{n}[1+(n-1)\rho]$, which does not vanish as $n\to\infty$.
+For normal data $\bar X\sim\mathcal N(\mu,\sigma^2/n)$ exactly. For $X_i\sim\text{Bernoulli}(p)$,
+$n\bar X\sim\text{Binomial}(n,p)$; third cumulants add, so the skewness of $\bar X$ is
+$\gamma=(1-2p)/\sqrt{np(1-p)}=2.667/\sqrt n$ at $p=0.1$. The Berry--Esseen bound with constant
+$C\le0.4748$~\cite{shevtsova2011berry} limits the CDF error of the normal approximation to
+$C\,\E|X-p|^3/(\sigma^3\sqrt n)=1.30/\sqrt n$.
+
+\subsection{MLE and MAP for a normal mean (C)}
+With $X_i\mid\mu\sim\mathcal N(\mu,\sigma^2)$, $\sigma^2=4$ known,
+\begin{equation}
+\ell(\mu)=-\tfrac n2\ln(2\pi\sigma^2)-\tfrac{1}{2\sigma^2}\textstyle\sum_i(x_i-\mu)^2 .
+\end{equation}
+$\ell'(\mu)=n(\bar x-\mu)/\sigma^2=0$ gives $\hat\mu_{\text{MLE}}=\bar x$, and $\ell''=-n/\sigma^2<0$ makes it the
+global maximum. $L(\mu)$ is a function of $\mu$, not a density over $\mu$. Adding the prior
+$\mu\sim\mathcal N(m_0,\tau^2)$, $\tau^2=1$, the log-posterior is
+$-\sum_i(x_i-\mu)^2/(2\sigma^2)-(\mu-m_0)^2/(2\tau^2)+\text{const}$; setting its derivative to zero,
+\begin{equation}
+\hat\mu_{\text{MAP}}=w\bar x+(1-w)m_0,\qquad w=\frac{n/\sigma^2}{n/\sigma^2+1/\tau^2},
+\end{equation}
+with constant second derivative $-(n/\sigma^2+1/\tau^2)<0$. $w$ is the data's share of total precision; equivalently
+$w=n/(n+n_0)$ with $n_0=\sigma^2/\tau^2=4$ prior pseudo-observations ($w=0.556$ at $n=5$, $0.926$ at $n=50$). Then
+$\Bias(\hat\mu_{\text{MAP}})=(1-w)(m_0-\mu)$, $\Var=w^2\sigma^2/n$ and $\MSE=\Var+\Bias^2$ (the cross term has zero
+expectation). Writing $v=\sigma^2/n$, $w=\tau^2/(\tau^2+v)$ and comparing with $\MSE_{\text{MLE}}=v$,
+\begin{equation}
+\MSE_{\text{MAP}}<\MSE_{\text{MLE}}\iff (m_0-\mu)^2<2\tau^2+\sigma^2/n .
+\label{eq:crossover}
+\end{equation}
+
+\subsection{The two-sided $Z$-test (D)}
+For $H_0:\mu=\mu_0=10$ with $\sigma=4$, $Z=(\bar X-\mu_0)/(\sigma/\sqrt n)\sim\mathcal N(0,1)$ exactly under $H_0$.
+Reject when $|z|>1.96$; the two-sided $p$-value is $p=2[1-\Phi(|z|)]$ with
+$\Phi(z)=\tfrac12[1+\operatorname{erf}(z/\sqrt2)]$. The rule's exact size is $2[1-\Phi(1.96)]=0.049996$. Under a
+true mean $\mu$, $Z\sim\mathcal N(\delta,1)$ with $\delta=(\mu-\mu_0)\sqrt n/\sigma$, hence
+\begin{equation}
+\pi(\mu)=1-\Phi(1.96-\delta)+\Phi(-1.96-\delta).
+\end{equation}
+For $\mu=11$: $\delta=1.25$, $\pi=0.2395$ ($n=25$); $\delta=2.5$, $\pi=0.7054$ ($n=100$). Power $0.80$ needs
+$n=\lceil((1.96+0.8416)\sigma/|\mu-\mu_0|)^2\rceil=126$.
+
+\subsection{Entropy, cross-entropy and KL divergence (E)}
+For $X\sim\text{Bernoulli}(p)$~\cite{shannon1948,cover2006elements},
+$H(p)=-p\ln p-(1-p)\ln(1-p)$, $H'(p)=\ln\frac{1-p}{p}$ and $H''(p)=-\frac{1}{p(1-p)}<0$, so $p=\tfrac12$ is the
+unique maximiser and $H_{\max}=\ln2=0.6931$ nats. For a model $Q_\theta=\text{Bernoulli}(\theta)$,
+\begin{align}
+H(P,Q_\theta)&=-p\ln\theta-(1-p)\ln(1-\theta),\\
+\KL(P\|Q_\theta)&=p\ln\tfrac p\theta+(1-p)\ln\tfrac{1-p}{1-\theta}\nonumber\\
+&=H(P,Q_\theta)-H(P).
+\end{align}
+$\partial_\theta H(P,Q_\theta)=(\theta-p)/[\theta(1-\theta)]$ vanishes only at $\theta=p$, and
+$\partial^2_\theta=p/\theta^2+(1-p)/(1-\theta)^2>0$, so $\theta^\ast=p=0.7$ minimises both objectives, with
+$H(P)=0.6109$. The average negative log-likelihood of a sample equals $H(\hat P,Q_\theta)$ for the empirical
+$\hat P=\text{Bernoulli}(\bar x)$, so the MLE $\hat\theta=\bar x$ is the minimiser of empirical
+cross-entropy~\cite{kullback1951}. A second-order expansion gives
+$\KL(P\|Q_\theta)\approx(\theta-p)^2/(2p(1-p))$, from which
+$\E[\KL(P\|Q_{\hat\theta})]\approx1/(2n)$, $\E[H(P,Q_{\hat\theta})]\approx H(P)+\frac1{2n}$ (out-of-sample) and
+$\E[H(\hat P)]\approx H(P)-\frac1{2n}$ (in-sample), the one-parameter case of the optimism corrected by
+AIC~\cite{akaike1974}. Gibbs' inequality follows from Jensen:
+$-\KL(P\|Q)=\sum P\ln(Q/P)\le\ln\sum Q=0$, with equality iff $P=Q$.
+
+% =====================================================================
+\section{Experimental Design}\label{sec:design}
+
+\emph{Data generation.} Every experiment draws all $R$ replications at once as an $(R,n)$ matrix and reduces along
+\texttt{axis=1}. Python loops run only over a handful of scenarios (values of $n$, priors, estimators), never over
+replications or matrix entries. Bernoulli data are uniforms thresholded at $p$.
+
+\emph{Random numbers.} Each sub-part starts from a fresh \texttt{np.random.default\_rng(2026)}, so every cell
+reproduces its numbers regardless of execution order. D1 uses the first 25 draws of a fresh generator, as the
+task requires one sample with seed 2026. In C3, MLE and MAP under both priors are computed from the same data
+matrix (common random numbers), so estimator differences are not confounded with sampling noise.
+
+\emph{Estimator conventions.} Every variance call states \texttt{ddof}. The variance of $\bar X$ across replications
+(B) uses \texttt{ddof=1}, unbiased for $\Var(\bar X)$. The $s$ inside the skewness statistic $g$ uses
+\texttt{ddof=0} to match its $\frac1R$ definition. The variance in the C3 decomposition uses \texttt{ddof=0}, so
+$\widehat\MSE=\widehat\Var_0+\widehat\Bias^2$ holds as an exact identity (verified to $10^{-15}$). At $R\ge2000$
+the two conventions differ by at most a factor $1.0005$.
+
+\emph{Tolerances.} Each prediction carries an MC standard error stated in advance: $\sqrt{\Var/R}$ for means;
+$\Var\sqrt{2/(R-1)}$ (relative $3.2\%$ at $R=2000$) for variances of normal $\bar X$, inflated by the excess kurtosis
+$\kappa$ for Bernoulli data, $\Var\sqrt{2/(R-1)+\kappa/R}$; $\approx\sqrt{6/R}=0.055$ for skewness; and
+$\sqrt{\alpha(1-\alpha)/R}=0.0049$ for a rejection rate. A result outside $\pm2$ SE is reported as such.
+
+\emph{Settings.} B: $R=2000$, $n\in\{5,30,100\}$, $\mathcal N(10,4^2)$ and Bernoulli$(0.1)$.
+C: $R=5000$, $n\in\{5,50\}$, $\mu=5$, P1 $m_0=0$, P2 $m_0=5$. D: $R=2000$, $n\in\{25,100\}$, $\mu\in\{10,11\}$.
+E: $R=2000$, $n=50$, $p=0.7$, $\theta$ grid step $0.001$. Software: Python~3.12, NumPy~2.5, Matplotlib~3.11,
+pandas~3.1 (tables only).
+
+% =====================================================================
+\section{Results and Analysis}\label{sec:results}
+
+\subsection{Problem A: base rates dominate the posterior}
+The computed values match the derivation: $P(A)=0.0974$, $P(D\mid A)=0.1951$. The claim ``95\% sensitivity
+means a 95\% chance of a fault when the alarm sounds'' is \textbf{rejected}: it reads $P(D\mid A)$ off
+$P(A\mid D)$, ignoring the prior~\cite{barhillel1980}. Per 10\,000 periods, 200 contain a fault and raise 190
+alarms; the 9\,800 healthy periods raise 784 false alarms, so only $190/974=19.5\%$ of alarms are faults. The two
+numbers would coincide only at $\pi=0.615$.
+
+Fig.~\ref{fig:a3} plots \eqref{eq:fpi} on 200 log-spaced priors. For $\pi\lesssim0.01$ the curve lies on
+$\Lambda\pi$ ($P(D\mid A)=0.0117$ at $\pi=0.001$): false alarms dominate and the alarm's value scales with the
+base rate. True and false alarms balance at $\pi^\ast=0.0777$. Above that, concavity saturates the curve
+($0.748$ at $\pi=0.2$). The same sensor yields posteriors from 1\% to 75\% depending only on $\pi$.
+
+A second alarm raises the posterior to $0.7421$ through both the $\Lambda^2$ product and sequential updating.
+The assumption fails for a single sensor whose false alarms share a persistent cause, such as electromagnetic
+interference or dust on the sensing element: then $P(A_2\mid A_1,D^c)\gg0.08$, the effective joint ratio is below
+$141$, and $0.742$ overstates the evidence. In the limit of fully repeated errors the posterior stays at $0.195$.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\columnwidth]{A3_posterior_vs_prior.png}
+\caption{Posterior $P(D\mid A)$ against the prior (log axis). Dashed: small-prior approximation $\Lambda\pi$;
+dotted: no-information line $P(D\mid A)=\pi$.}
+\label{fig:a3}
+\end{figure}
+
+\subsection{Problem B: what the CLT does and does not say}
+Table~\ref{tab:b} compares the simulation with theory. For normal data every mean is within one SE of 10 and
+every variance ratio lies in $[0.955,1.016]$, inside the predicted $1\pm0.06$ band, with no sign pattern
+suggesting bias. The residual error is MC error in estimating $\Var(\bar X)$ from $R$ draws: it shrinks as
+$1/\sqrt R$, not with $n$. The histograms (notebook) match $\mathcal N(10,16/n)$ already at $n=5$, an exact
+result.
+
+For Bernoulli data the skewness $g$ is within $0.03$ of $\gamma$ at every $n$ and decays as $1/\sqrt n$
+(Fig.~\ref{fig:b3}). At $n=5$ the run contains 1227 all-zero replications against 1181 expected ($z\approx2.1$),
+which moves the mean to $0.0932$ ($z=-2.27$) and the variance ratio to $0.936$ (kurtosis-adjusted $z=-1.65$). The
+same code reproduces theory at $n=30$, $100$ and in the normal case, so this is attributed to MC noise; a
+$2\sigma$ event among about a dozen comparisons is expected. At $n=5$, $\bar X$ takes six values with 61\% of the
+mass at 0, where $\mathcal N(0.1,0.018)$ fits poorly; at $n=100$ the normal curve tracks the histogram with
+residual skewness $0.24$, in line with the Berry--Esseen bound of $0.13$.
+
+The statement ``if $n$ is large, the original data become normally distributed'' is \textbf{rejected}. Pooled raw
+data keep exactly two values and skewness $2.80$, $2.64$, $2.66$ (population $2.667$) at $n=5,30,100$; only the
+distribution of $\bar X$ changes. For a normal population $\bar X$ is normal exactly for every $n$; otherwise the
+CLT is a limit for the standardised mean of i.i.d.\ finite-variance data~\cite{wasserman2004all}, with a
+finite-$n$ error that depends on skewness and lattice support, and fails altogether for, e.g., Cauchy data.
+
+\begin{table}[t]
+\caption{Sampling distribution of $\bar X$ ($R=2000$). Theory in parentheses.}
+\label{tab:b}
+\centering\small
+\setlength{\tabcolsep}{3.5pt}
+\begin{tabular}{@{}llccc@{}}
+\toprule
+Population & $n$ & mean of $\bar x$ & $\Var(\bar x)$, \texttt{ddof=1} & skewness $g$ \\
+\midrule
+$\mathcal N(10,4^2)$ & 5   & 9.992 (10) & 3.252 (3.200) & \\
+                     & 30  & 10.008 (10) & 0.5095 (0.5333) & \\
+                     & 100 & 10.009 (10) & 0.1601 (0.1600) & \\
+\midrule
+Bern$(0.1)$ & 5   & 0.0932 (0.1) & 0.01684 (0.01800) & 1.214 (1.193) \\
+            & 30  & 0.1016 (0.1) & 0.00314 (0.00300) & 0.497 (0.487) \\
+            & 100 & 0.1004 (0.1) & 0.00093 (0.00090) & 0.237 (0.267) \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure*}[t]
+\centering
+\includegraphics[width=\textwidth]{B3_bernoulli_xbar_hist.png}
+\caption{Sampling distribution of $\bar X$ for Bernoulli$(0.1)$ data. Bins are aligned to the lattice
+$\{0,\frac1n,\dots\}$; the curve is the normal approximation $\mathcal N(0.1,0.09/n)$.}
+\label{fig:b3}
+\end{figure*}
+
+\begin{figure*}[t]
+\centering
+\includegraphics[width=\textwidth]{E2_kl_and_cross_entropy.png}
+\caption{Left: $\KL(P\|Q_\theta)$ for $P=\text{Bernoulli}(0.7)$ with its quadratic (Fisher) approximation. Right:
+average empirical cross-entropy over $R=2000$ replications ($n=50$), four single-replication curves with their
+minima at $\bar x_r$ (ticks), the population cross-entropy, and the histogram of $\hat\theta_r$.}
+\label{fig:e2}
+\end{figure*}
+
+\subsection{Problem C: MAP trades bias for variance}
+Table~\ref{tab:c} reports the C3 results; the true value is $\mu=5$ in every row. Every bias lies within $0.91$ SE
+and every MSE within $1.35$ SE of theory. Because all estimators at a given $n$ are functions of the same
+$\bar x_r$, their MC errors are correlated: at $n=50$ the sample variance of $\bar x$ came out $2.4\%$ low, which
+shows up in every $n=50$ row, and under P2 the simulated MSE ratio equals $w^2$ exactly.
+
+With an accurate prior (P2) MAP has the lower MSE at both sample sizes ($0.247$ vs $0.801$ at $n=5$). With the
+prior five units off (P1) MAP loses: $6.5\times$ the MLE's MSE at $n=5$, where $\Bias^2$ is 95\% of the MSE, and
+$2.6\times$ at $n=50$. Increasing $n$ shrinks the prior weight $1-w$ from $0.444$ to $0.074$. Fig.~\ref{fig:c3}
+sweeps the prior offset: simulation and theory cross 1 at the boundary given by \eqref{eq:crossover},
+$|m_0-\mu|=1.67$ ($n=5$) and $1.44$ ($n=50$).
+
+``MAP is always better than MLE'' is therefore \textbf{rejected}; P1 is a counterexample. The simulation has clear
+limits. It can refute a universal claim but cannot prove one: the region where MAP wins for all offsets comes from
+\eqref{eq:crossover}, not from 13 simulated points. All MSEs are conditional on the fixed $\mu=5$, which is unknown
+in practice. Under a different criterion, the Bayes risk with $\mu$ drawn from the prior, MAP (here the
+posterior mean) wins: $(n/\sigma^2+1/\tau^2)^{-1}=0.444<0.8$ at $n=5$. The results hold for a normal model, known
+$\sigma^2$, a conjugate prior and squared-error loss only, and near the boundary the sign of the MSE difference is
+not resolved at $R=5000$.
+
+\begin{table}[t]
+\caption{Bias and MSE of MLE and MAP, true $\mu=5$, $R=5000$. Theory in parentheses.}
+\label{tab:c}
+\centering\small
+\setlength{\tabcolsep}{4pt}
+\begin{tabular}{@{}llcc@{}}
+\toprule
+$n$ & Estimator & Bias & MSE \\
+\midrule
+5  & MLE              & $0.004$ ($0$)          & $0.801$ ($0.800$) \\
+   & MAP, P1 ($m_0=0$) & $-2.220$ ($-2.222$)   & $5.175$ ($5.185$) \\
+   & MAP, P2 ($m_0=5$) & $0.002$ ($0$)          & $0.247$ ($0.247$) \\
+\midrule
+50 & MLE              & $0.004$ ($0$)          & $0.0781$ ($0.0800$) \\
+   & MAP, P1 ($m_0=0$) & $-0.367$ ($-0.370$)   & $0.2017$ ($0.2058$) \\
+   & MAP, P2 ($m_0=5$) & $0.003$ ($0$)          & $0.0670$ ($0.0686$) \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\columnwidth]{C3_mse_ratio_vs_prior_offset.png}
+\caption{$\MSE_{\text{MAP}}/\MSE_{\text{MLE}}$ against the prior offset $m_0-\mu$. Lines: theory; dots:
+simulation reusing the C3 data; shaded: region \eqref{eq:crossover} where MAP wins.}
+\label{fig:c3}
+\end{figure}
+
+\subsection{Problem D: size, power, and what a test can conclude}
+The D1 sample gives $\bar x=9.761$, $z=-0.299$, $p=0.765$: $H_0$ is not rejected. Table~\ref{tab:d} summarises
+D2 and D3. At $n=100$ the rejection rate under $H_0$ is $0.0510$ ($z=+0.21$). At $n=25$ it is $0.0385$
+($z=-2.36$), \emph{outside} the predicted $0.05\pm2\,\text{SE}_{\text{MC}}$ band. We report it unadjusted and
+checked it three ways: the 2000 $z$ values have mean $-0.004$ and variance $0.955$ (a $1.4\sigma$ shortfall that
+also thins the tails); the $p$-value histogram is flat apart from the first bin; and extending the same seeded
+stream to $R=10^5$ gives $0.0498$ ($z=-0.26$). The rejection count is Binomial$(R,\alpha)$ with SD $9.7$ around
+100, so a finite-$R$ proportion need not equal $0.05$; the 1.96 rounding contributes only $4\times10^{-6}$.
+
+Under $\mu=11$ the simulated power matches $\pi(11)$ within one SE at both $n$ (Fig.~\ref{fig:d3}). The effect is
+fixed ($d=(\mu-\mu_0)/\sigma=0.25$) while $\delta\propto\sqrt n$, so quadrupling $n$ triples power from $0.24$
+to $0.72$. Among the $n=25$ samples that reject, the mean estimate is $\bar x=12.02$, double the true shift,
+because rejection requires $|\bar x-10|>1.57$; significant results from underpowered tests exaggerate effects
+(type M error~\cite{gelman2014beyond}).
+
+Failing to reject $H_0$ is not evidence that $H_0$ holds: at $n=25$, $H_0$ is false yet 76.4\% of samples fail to
+reject. The D1 interval $9.76\pm1.57=[8.19,11.33]$ contains both 10 and 11, and its $p=0.765$ is not
+$P(H_0\mid\text{data})$~\cite{wasserstein2016asa}. Statistical significance depends on $\delta$, which mixes the
+effect with $n$: the same $d=0.25$ is significant in 24\% of samples at $n=25$ and 72\% at $n=100$, and a shift of
+only $0.1$ at $n=10^4$ has the same power as a shift of 1 at $n=100$. Whether a shift of 1 matters is a domain
+question (it is inside a $\pm2$ tolerance, outside a $\pm0.5$ one), answered by an effect estimate with a
+confidence interval, not by $p$.
+
+\begin{table}[t]
+\caption{Rejection rates of the two-sided $Z$-test, $R=2000$, $\alpha=0.05$.}
+\label{tab:d}
+\centering\small
+\setlength{\tabcolsep}{4pt}
+\begin{tabular}{@{}lcccc@{}}
+\toprule
+$n$ & rate, $\mu=10$ & $z$ vs $\alpha$ & rate, $\mu=11$ & $\pi(11)$ \\
+\midrule
+25  & 0.0385 & $-2.36$ & 0.2360 & 0.2395 \\
+100 & 0.0510 & $+0.21$ & 0.7155 & 0.7054 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\columnwidth]{D3_power_curve.png}
+\caption{Theoretical power $\pi(\mu)$ for $n=25$ and $100$ with the four simulated rejection rates ($\pm2$ SE).}
+\label{fig:d3}
+\end{figure}
+
+\subsection{Problem E: cross-entropy minimisation is maximum likelihood}
+On the 99-point grid $p\in\{0.01,\dots,0.99\}$, $H$ peaks at $p=0.50$ with $H=0.693147=\ln2$ to machine precision
+(Fig.~\ref{fig:e1}); the numerical slope changes sign between $0.49$ ($+0.040$) and $0.51$ ($-0.040$).
+
+For E2(b) the 2000 MLEs average $0.7010$; their SD is $0.0669$ against $0.0648$, a $2.0\sigma$ excess reported as
+observed. The average empirical cross-entropy has its grid minimum at $0.701$, equal to the mean MLE to grid
+resolution, and each of the 2000 single-replication curves is minimised exactly at its own $\bar x_r$
+(Fig.~\ref{fig:e2}). In-sample cross-entropy at the MLE averages $0.5992$, below $H(P)=0.6109$; the fitted model's
+true cross-entropy averages $0.6221$, above it; mean $\KL(P\|Q_{\hat\theta})=0.0113$ against the predicted
+$0.0100$. All three deviations scale with the $6.5\%$ excess in $\Var(\hat\theta)$, and the train--test gap
+$0.023$ is close to $1/n=0.02$.
+
+The claim that KL is ``a valid distance metric just like Euclidean distance'' is \textbf{rejected}. Non-negativity
+and $\KL=0\iff P=Q$ hold, but for $P=\text{Bern}(0.7)$, $Q=\text{Bern}(0.2)$, $\KL(P\|Q)=0.5827\ne
+\KL(Q\|P)=0.5341$ nats, while the Euclidean distance is $0.7071$ both ways. The triangle inequality also fails:
+with $M=\text{Bern}(0.45)$, $\KL(P\|M)+\KL(M\|Q)=0.2863<0.5827$. Locally KL behaves like a squared distance, and
+squared distances violate the triangle inequality. KL is a divergence; $\sqrt{\text{JS}}$ is one symmetric
+alternative that is a metric~\cite{endres2003new}. The asymmetry matters in practice: MLE minimises the forward
+direction $\KL(P\|Q_\theta)$, which penalises assigning low probability where data occur.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\columnwidth]{E1_bernoulli_entropy.png}
+\caption{Bernoulli entropy on the 99-point grid; maximum $\ln2$ at $p=0.5$.}
+\label{fig:e1}
+\end{figure}
+
+
+% =====================================================================
+\section{Limitations}\label{sec:limits}
+\emph{Finite simulation.} Each comparison carries MC error; with roughly 40 comparisons at a $\pm2$ SE tolerance,
+about two misses are expected, and three events occurred (the excess of all-zero samples in B3 at $n=5$, which
+moves both its mean and its zero count; D2 at $n=25$; the SD of $\hat\theta$ in E2). A single
+fixed seed shows one realisation; the $R=10^5$ extension in D2 is the only multi-scale check, and the other
+deviations were not re-run with larger $R$.
+
+\emph{Shared random stream.} Re-seeding every sub-part with 2026 makes sub-parts reproducible in isolation but
+reuses the same uniform stream across them, so MC errors are correlated between sub-parts. No conclusion compares
+sub-parts at the noise level.
+
+\emph{Model scope.} All conclusions are for the stated models: known $\sigma$, normal or Bernoulli data, conjugate
+normal prior, squared-error loss. The C4 and D4 conclusions about MAP and significance do not transfer unchanged
+to misspecified likelihoods, unknown variances ($t$-tests), or other losses.
+
+\emph{Approximations.} The MC standard errors for variances and skewness use normal-theory or kurtosis-corrected
+approximations, and the $\frac{1}{2n}$ train--test predictions in E2 are second-order expansions.
+
+\emph{Simulation versus proof.} Simulation confirms specific instances of a derivation. Universal statements in
+this report (the crossover condition, the CLT, Gibbs' inequality) rest on the derivations, not on the runs.
+
+% =====================================================================
+\begin{thebibliography}{99}
+\bibitem{harris2020numpy}
+C.~R. Harris \emph{et~al.}, ``Array programming with NumPy,'' \emph{Nature}, vol.~585, no.~7825, pp.~357--362,
+2020, doi: 10.1038/s41586-020-2649-2.
+
+\bibitem{hunter2007matplotlib}
+J.~D. Hunter, ``Matplotlib: A 2D graphics environment,'' \emph{Comput. Sci. Eng.}, vol.~9, no.~3, pp.~90--95,
+2007, doi: 10.1109/MCSE.2007.55.
+
+\bibitem{shevtsova2011berry}
+I.~Shevtsova, ``On the absolute constants in the Berry--Esseen type inequalities for identically distributed
+summands,'' 2011, arXiv:1111.6554.
+
+\bibitem{shannon1948}
+C.~E. Shannon, ``A mathematical theory of communication,'' \emph{Bell Syst. Tech. J.}, vol.~27, no.~3,
+pp.~379--423, 1948, doi: 10.1002/j.1538-7305.1948.tb01338.x.
+
+\bibitem{cover2006elements}
+T.~M. Cover and J.~A. Thomas, \emph{Elements of Information Theory}, 2nd~ed. Hoboken, NJ, USA: Wiley, 2006,
+doi: 10.1002/047174882X.
+
+\bibitem{kullback1951}
+S.~Kullback and R.~A. Leibler, ``On information and sufficiency,'' \emph{Ann. Math. Statist.}, vol.~22, no.~1,
+pp.~79--86, 1951, doi: 10.1214/aoms/1177729694.
+
+\bibitem{akaike1974}
+H.~Akaike, ``A new look at the statistical model identification,'' \emph{IEEE Trans. Autom. Control}, vol.~19,
+no.~6, pp.~716--723, 1974, doi: 10.1109/TAC.1974.1100705.
+
+\bibitem{barhillel1980}
+M.~Bar-Hillel, ``The base-rate fallacy in probability judgments,'' \emph{Acta Psychol.}, vol.~44, no.~3,
+pp.~211--233, 1980, doi: 10.1016/0001-6918(80)90046-3.
+
+\bibitem{wasserman2004all}
+L.~Wasserman, \emph{All of Statistics: A Concise Course in Statistical Inference}. New York, NY, USA: Springer,
+2004, doi: 10.1007/978-0-387-21736-9.
+
+\bibitem{gelman2014beyond}
+A.~Gelman and J.~Carlin, ``Beyond power calculations: Assessing type S (sign) and type M (magnitude) errors,''
+\emph{Perspect. Psychol. Sci.}, vol.~9, no.~6, pp.~641--651, 2014, doi: 10.1177/1745691614551642.
+
+\bibitem{wasserstein2016asa}
+R.~L. Wasserstein and N.~A. Lazar, ``The ASA statement on $p$-values: Context, process, and purpose,''
+\emph{Amer. Statist.}, vol.~70, no.~2, pp.~129--133, 2016, doi: 10.1080/00031305.2016.1154108.
+
+\bibitem{endres2003new}
+D.~M. Endres and J.~E. Schindelin, ``A new metric for probability distributions,'' \emph{IEEE Trans. Inf.
+Theory}, vol.~49, no.~7, pp.~1858--1860, 2003, doi: 10.1109/TIT.2003.813506.
+\end{thebibliography}
+
+% =====================================================================
+% Appendix A: separate page, outside the 6-page limit
+% =====================================================================
+\clearpage
+\onecolumn
+\section*{Appendix A. AI-Use Self-Declaration Form}
+
+\noindent Name / Student ID: M. Ilyas Tri Khaqiqi / 23526019
+
+\noindent Program / Faculty: Informatics Engineering / School of Electrical Engineering and
+Informatics (STEI)
+
+\medskip
+\noindent Complete every row. Write ``not used'' if you did not use AI. An honest declaration does not reduce your
+score.
+
+\medskip
+{\small
+\renewcommand{\arraystretch}{1.35}
+\noindent\begin{tabularx}{\textwidth}{@{}>{\raggedright\arraybackslash}p{2.1cm}
+  >{\raggedright\arraybackslash}p{2.4cm}
+  >{\raggedright\arraybackslash}X
+  >{\raggedright\arraybackslash}X
+  >{\raggedright\arraybackslash}X@{}}
+\toprule
+Part & AI tool (name/version) or ``not used'' & Type of assistance & How I verified the output & My own contribution \\
+\midrule
+Problem A (Bayes) & Claude (Anthropic), Claude Code; models Claude Sonnet~5.5 and Claude Opus~5.5 &
+Drafted the derivations (total probability, Bayes, odds form, two-alarm LR product), the vectorised code, and the
+interpretation text. &
+Checked the derivation and the way it works, and checked that the implementation and how it is implemented follow it correctly. &
+Provided the assignment material; took part in the manual calculations; verified the method and its implementation. \\
+\midrule
+Problem B (CLT) & same as above &
+Drafted B1 derivation, simulation code, MC tolerance analysis, and B4 interpretation. &
+Checked the derivation and the way it works, and checked that the implementation and how it is implemented follow it correctly. & Provided the assignment material; took part in the manual calculations; verified the method and its implementation. \\
+\midrule
+Problem C (MLE/MAP) & same as above &
+Drafted C1--C2 derivations, the MAP-vs-MLE crossover condition, simulation code, and C4 interpretation. &
+Checked the derivation and the way it works, and checked that the implementation and how it is implemented follow it correctly. & Provided the assignment material; took part in the manual calculations; verified the method and its implementation. \\
+\midrule
+Problem D (hypothesis test) & same as above &
+Drafted the $\Phi$ implementation via \texttt{math.erf}, power derivation, simulation code, the $R=10^5$
+robustness check, and D4 interpretation. &
+Checked the derivation and the way it works, and checked that the implementation and how it is implemented follow it correctly. & Provided the assignment material; took part in the manual calculations; verified the method and its implementation. \\
+\midrule
+Problem E (Information Theory) & same as above &
+Drafted E1--E3 derivations, the train/test cross-entropy analysis, simulation code, and E3 counterexamples. &
+Checked the derivation and the way it works, and checked that the implementation and how it is implemented follow it correctly. & Provided the assignment material; took part in the manual calculations; verified the method and its implementation. \\
+\midrule
+Code/notebook & same as above &
+Wrote the notebook builder script and all code cells; executed the notebook and inspected figures. &
+Verified the implementation of each problem (rows A to E). & Took part in writing the code. \\
+\midrule
+PDF report & same as above &
+Drafted this IEEE report in LaTeX from the notebook results; verified reference DOIs via doi.org/Crossref. &
+Reviewed the compiled PDF and requested corrections. & Took part in producing the PDF report. \\
+\bottomrule
+\end{tabularx}
+}
+
+\bigskip
+\noindent\textbf{Statement:} I declare that this declaration is truthful, that I understand all derivations, code,
+and interpretations I submit, and that I can explain them without AI assistance in the written UAS.
+
+\bigskip
+\begin{flushright}
+\begin{tabular}{@{}c@{}}
+Bandung, 4 December 2026\\[4pt]
+\includegraphics[height=1.9cm]{signature.png}\\[2pt]
+M. Ilyas Tri Khaqiqi
+\end{tabular}
+\end{flushright}
+
+\end{document}

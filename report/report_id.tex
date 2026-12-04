@@ -1,0 +1,558 @@
+\documentclass[conference]{IEEEtran}
+\IEEEoverridecommandlockouts
+
+\usepackage{amsmath,amssymb}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{tabularx}
+\usepackage{array}
+\usepackage{xcolor}
+\usepackage[hidelinks]{hyperref}
+
+\graphicspath{{../figures/}}
+
+% Label dokumen dalam bahasa Indonesia
+\renewcommand{\abstractname}{Abstrak}
+\renewcommand{\IEEEkeywordsname}{Kata kunci}
+\renewcommand{\figurename}{Gambar}
+\renewcommand{\tablename}{Tabel}
+\renewcommand{\refname}{Referensi}
+
+\newcommand{\E}{\mathbb{E}}
+\newcommand{\Var}{\operatorname{Var}}
+\newcommand{\KL}{D_{\mathrm{KL}}}
+\newcommand{\MSE}{\mathrm{MSE}}
+\newcommand{\Bias}{\mathrm{Bias}}
+
+\begin{document}
+
+\title{\fontsize{17}{21}\selectfont Estimasi, Ketidakpastian, dan Kesimpulan dari Pengukuran Acak:\\
+Derivasi yang Diperiksa dengan Simulasi Monte Carlo Tervektorisasi}
+
+\author{\IEEEauthorblockN{M. Ilyas Tri Khaqiqi}
+\IEEEauthorblockA{23526019\\
+Teknik Informatika, Sekolah Teknik Elektro dan Informatika (STEI)\\
+Matematika untuk AI \& Machine Learning, UAS Take-Home}}
+
+\maketitle
+
+\begin{abstract}
+Kami menurunkan hasil bentuk tertutup untuk lima masalah probabilitas dan inferensi statistik, lalu menguji
+setiap hasil terhadap simulasi sintetis yang parameter sebenarnya diketahui. Masalah yang dibahas: teorema Bayes
+untuk alarm sensor, distribusi sampling rata-rata dan teorema limit pusat (CLT), estimasi rata-rata normal dengan
+maximum likelihood (MLE) dan maximum a posteriori (MAP), uji $Z$ dua arah, serta entropi, cross-entropy, dan
+divergensi Kullback--Leibler (KL) untuk model Bernoulli. Setiap prediksi ditulis sebelum simulasinya dijalankan;
+setiap simulasi membangkitkan semua replikasi sekaligus sebagai matriks $(R,n)$ dari \texttt{default\_rng(2026)}
+dan melaporkan galat baku Monte Carlo (MC). Hampir semua besaran yang dibandingkan berada dalam dua galat baku dari
+teori; tiga kejadian acak menghasilkan simpangan $2{,}0\sigma$ sampai $2{,}4\sigma$, yang dilaporkan apa adanya dan
+ditelusuri ke derau MC. Analisis menghasilkan syarat eksplisit agar MAP mengungguli MLE dalam mean squared error,
+$(m_0-\mu)^2 < 2\tau^2+\sigma^2/n$, dan menunjukkan secara numerik bahwa meminimalkan cross-entropy empiris
+menghasilkan MLE pada setiap replikasi.
+\end{abstract}
+
+\begin{IEEEkeywords}
+teorema Bayes, teorema limit pusat, maximum likelihood, estimasi MAP, uji hipotesis, daya uji, divergensi KL,
+simulasi Monte Carlo
+\end{IEEEkeywords}
+
+% =====================================================================
+\section{Pendahuluan}
+Setiap masalah dikerjakan dengan urutan yang sama: (i) menurunkan besaran dalam bentuk tertutup, (ii) menulis
+prediksi arah dan besarnya, beserta toleransi MC yang diharapkan, (iii) mensimulasikan dengan parameter yang
+diketahui, dan (iv) membandingkan. Kode hanya berfungsi untuk memeriksa matematikanya; semua estimator, statistik
+uji, fungsi bias, dan MSE ditulis sendiri dengan NumPy~\cite{harris2020numpy}, gambar dibuat dengan
+Matplotlib~\cite{hunter2007matplotlib}, dan $\Phi$ dihitung dari \texttt{math.erf}. Notebook memeriksa saat
+dijalankan bahwa tidak ada pustaka statistik atau ML yang dimuat. Bagian~\ref{sec:theory} memuat derivasi,
+Bagian~\ref{sec:design} desain eksperimen, Bagian~\ref{sec:results} hasil dan analisis, dan
+Bagian~\ref{sec:limits} keterbatasan.
+
+% =====================================================================
+\section{Formulasi dan Derivasi}\label{sec:theory}
+
+\subsection{Teorema Bayes untuk alarm sensor (A)}
+Misalkan $D$ adalah kerusakan, $A$ alarm, $\pi=P(D)=0{,}02$, sensitivitas $P(A\mid D)=0{,}95$, dan laju alarm
+palsu $P(A\mid D^c)=0{,}08$. Karena $\{D,D^c\}$ mempartisi ruang sampel, hukum probabilitas total dan teorema
+Bayes memberikan
+\begin{equation}
+P(A)=P(A\mid D)\pi+P(A\mid D^c)(1-\pi)=0{,}0974,
+\end{equation}
+\begin{equation}
+P(D\mid A)=\frac{P(A\mid D)\pi}{P(A)}=\frac{0{,}019}{0{,}0974}=0{,}1951 .
+\end{equation}
+Dengan rasio likelihood $\Lambda=0{,}95/0{,}08=11{,}875$, odds posterior sama dengan $\Lambda$ kali odds prior,
+sehingga
+\begin{align}
+f(\pi)&=P(D\mid A)=\frac{\Lambda\pi}{1+(\Lambda-1)\pi},\label{eq:fpi}\\
+f'(\pi)&=\frac{\Lambda}{(1+(\Lambda-1)\pi)^2}>0,\qquad f''(\pi)<0 .\nonumber
+\end{align}
+$f$ naik dan cekung; $f(\pi)\approx\Lambda\pi$ untuk $\pi\ll 1/(\Lambda-1)=0{,}092$; $f=0{,}5$ pada
+$\pi^\ast=1/(1+\Lambda)=0{,}0777$; dan $\operatorname{logit}f=\operatorname{logit}\pi+\ln\Lambda$. Untuk dua
+alarm yang \emph{independen bersyarat terhadap status kerusakan},
+$P(A_1,A_2\mid D)=P(A_1\mid D)P(A_2\mid D)$ dan demikian pula di bawah $D^c$, sehingga rasio likelihood gabungan
+adalah $\Lambda^2=141{,}0$, odds posterior $\Lambda^2\pi/(1-\pi)=2{,}878$, dan $P(D\mid A_1,A_2)=0{,}7421$.
+
+\subsection{Distribusi sampling rata-rata (B)}
+Untuk $X_1,\dots,X_n$ dengan rata-rata $\mu$ dan varians $\sigma^2$, sifat linear ekspektasi memberikan
+$\E[\bar X]=\mu$ tanpa asumsi independensi. Untuk varians,
+\begin{equation}
+\Var(\bar X)=\frac{1}{n^2}\Bigl[\sum_i\Var(X_i)+2\sum_{i<j}\operatorname{Cov}(X_i,X_j)\Bigr]=\frac{\sigma^2}{n},
+\end{equation}
+dengan independensi hanya dipakai melalui $\operatorname{Cov}(X_i,X_j)=\E[X_iX_j]-\E[X_i]\E[X_j]=0$. Jika ada
+korelasi bersama $\rho>0$, hasilnya menjadi $\frac{\sigma^2}{n}[1+(n-1)\rho]$, yang tidak menuju nol saat
+$n\to\infty$. Untuk data normal, $\bar X\sim\mathcal N(\mu,\sigma^2/n)$ secara eksak. Untuk
+$X_i\sim\text{Bernoulli}(p)$, $n\bar X\sim\text{Binomial}(n,p)$; kumulan ketiga bersifat aditif, sehingga skewness
+$\bar X$ adalah $\gamma=(1-2p)/\sqrt{np(1-p)}=2{,}667/\sqrt n$ pada $p=0{,}1$. Batas Berry--Esseen dengan konstanta
+$C\le0{,}4748$~\cite{shevtsova2011berry} membatasi galat CDF aproksimasi normal sebesar
+$C\,\E|X-p|^3/(\sigma^3\sqrt n)=1{,}30/\sqrt n$.
+
+\subsection{MLE dan MAP untuk rata-rata normal (C)}
+Dengan $X_i\mid\mu\sim\mathcal N(\mu,\sigma^2)$ dan $\sigma^2=4$ diketahui,
+\begin{equation}
+\ell(\mu)=-\tfrac n2\ln(2\pi\sigma^2)-\tfrac{1}{2\sigma^2}\textstyle\sum_i(x_i-\mu)^2 .
+\end{equation}
+$\ell'(\mu)=n(\bar x-\mu)/\sigma^2=0$ memberikan $\hat\mu_{\text{MLE}}=\bar x$, dan $\ell''=-n/\sigma^2<0$
+menjadikannya maksimum global. $L(\mu)$ adalah fungsi dari $\mu$, bukan densitas atas $\mu$. Dengan menambahkan
+prior $\mu\sim\mathcal N(m_0,\tau^2)$, $\tau^2=1$, log-posteriornya adalah
+$-\sum_i(x_i-\mu)^2/(2\sigma^2)-(\mu-m_0)^2/(2\tau^2)+\text{konstanta}$; dengan menyamakan turunannya dengan nol,
+\begin{equation}
+\hat\mu_{\text{MAP}}=w\bar x+(1-w)m_0,\qquad w=\frac{n/\sigma^2}{n/\sigma^2+1/\tau^2},
+\end{equation}
+dan turunan keduanya konstan, $-(n/\sigma^2+1/\tau^2)<0$. $w$ adalah porsi presisi total yang berasal dari data;
+setara dengan $w=n/(n+n_0)$ dengan $n_0=\sigma^2/\tau^2=4$ pengamatan semu dari prior ($w=0{,}556$ pada $n=5$,
+$0{,}926$ pada $n=50$). Maka $\Bias(\hat\mu_{\text{MAP}})=(1-w)(m_0-\mu)$, $\Var=w^2\sigma^2/n$, dan
+$\MSE=\Var+\Bias^2$ (suku silangnya berekspektasi nol). Dengan $v=\sigma^2/n$, $w=\tau^2/(\tau^2+v)$, dan
+membandingkan dengan $\MSE_{\text{MLE}}=v$,
+\begin{equation}
+\MSE_{\text{MAP}}<\MSE_{\text{MLE}}\iff (m_0-\mu)^2<2\tau^2+\sigma^2/n .
+\label{eq:crossover}
+\end{equation}
+
+\subsection{Uji $Z$ dua arah (D)}
+Untuk $H_0:\mu=\mu_0=10$ dengan $\sigma=4$, $Z=(\bar X-\mu_0)/(\sigma/\sqrt n)\sim\mathcal N(0,1)$ secara eksak
+di bawah $H_0$. Tolak jika $|z|>1{,}96$; nilai-$p$ dua arah adalah $p=2[1-\Phi(|z|)]$ dengan
+$\Phi(z)=\tfrac12[1+\operatorname{erf}(z/\sqrt2)]$. Ukuran eksak aturan ini adalah $2[1-\Phi(1{,}96)]=0{,}049996$.
+Untuk rata-rata sebenarnya $\mu$, $Z\sim\mathcal N(\delta,1)$ dengan $\delta=(\mu-\mu_0)\sqrt n/\sigma$, sehingga
+\begin{equation}
+\pi(\mu)=1-\Phi(1{,}96-\delta)+\Phi(-1{,}96-\delta).
+\end{equation}
+Untuk $\mu=11$: $\delta=1{,}25$, $\pi=0{,}2395$ ($n=25$); $\delta=2{,}5$, $\pi=0{,}7054$ ($n=100$). Daya uji
+$0{,}80$ membutuhkan $n=\lceil((1{,}96+0{,}8416)\sigma/|\mu-\mu_0|)^2\rceil=126$.
+
+\subsection{Entropi, cross-entropy, dan divergensi KL (E)}
+Untuk $X\sim\text{Bernoulli}(p)$~\cite{shannon1948,cover2006elements},
+$H(p)=-p\ln p-(1-p)\ln(1-p)$, $H'(p)=\ln\frac{1-p}{p}$, dan $H''(p)=-\frac{1}{p(1-p)}<0$, sehingga $p=\tfrac12$
+adalah satu-satunya pemaksimum dan $H_{\max}=\ln2=0{,}6931$ nats. Untuk model $Q_\theta=\text{Bernoulli}(\theta)$,
+\begin{align}
+H(P,Q_\theta)&=-p\ln\theta-(1-p)\ln(1-\theta),\\
+\KL(P\|Q_\theta)&=p\ln\tfrac p\theta+(1-p)\ln\tfrac{1-p}{1-\theta}\nonumber\\
+&=H(P,Q_\theta)-H(P).
+\end{align}
+$\partial_\theta H(P,Q_\theta)=(\theta-p)/[\theta(1-\theta)]$ bernilai nol hanya di $\theta=p$, dan
+$\partial^2_\theta=p/\theta^2+(1-p)/(1-\theta)^2>0$, sehingga $\theta^\ast=p=0{,}7$ meminimalkan kedua fungsi
+objektif, dengan $H(P)=0{,}6109$. Rata-rata negative log-likelihood suatu sampel sama dengan $H(\hat P,Q_\theta)$
+untuk distribusi empiris $\hat P=\text{Bernoulli}(\bar x)$, sehingga MLE $\hat\theta=\bar x$ adalah pemaksimum
+likelihood sekaligus peminimum cross-entropy empiris~\cite{kullback1951}. Ekspansi orde kedua memberikan
+$\KL(P\|Q_\theta)\approx(\theta-p)^2/(2p(1-p))$, sehingga $\E[\KL(P\|Q_{\hat\theta})]\approx1/(2n)$,
+$\E[H(P,Q_{\hat\theta})]\approx H(P)+\frac1{2n}$ (di luar sampel), dan $\E[H(\hat P)]\approx H(P)-\frac1{2n}$
+(di dalam sampel). Ini kasus satu parameter dari bias optimisme yang dikoreksi oleh AIC~\cite{akaike1974}.
+Ketaksamaan Gibbs mengikuti dari Jensen: $-\KL(P\|Q)=\sum P\ln(Q/P)\le\ln\sum Q=0$, dengan kesamaan jika dan
+hanya jika $P=Q$.
+
+% =====================================================================
+\section{Desain Eksperimen}\label{sec:design}
+
+\emph{Pembangkitan data.} Setiap eksperimen membangkitkan semua $R$ replikasi sekaligus sebagai matriks $(R,n)$ dan
+mereduksinya sepanjang \texttt{axis=1}. Loop Python hanya berjalan atas beberapa skenario (nilai $n$, prior,
+estimator), tidak pernah atas replikasi atau elemen matriks. Data Bernoulli dibangkitkan dari bilangan uniform
+yang dibandingkan dengan ambang $p$.
+
+\emph{Bilangan acak.} Setiap sub-bagian dimulai dari \texttt{np.random.default\_rng(2026)} yang baru, sehingga
+setiap sel menghasilkan angka yang sama terlepas dari urutan eksekusi. D1 memakai 25 bilangan pertama dari
+generator baru, karena soal meminta satu sampel dengan seed 2026. Di C3, MLE dan MAP untuk kedua prior dihitung
+dari matriks data yang sama (common random numbers), sehingga selisih antar-estimator tidak tercampur dengan derau
+sampling.
+
+\emph{Konvensi estimator.} Setiap pemanggilan varians menyebutkan \texttt{ddof}. Varians $\bar X$ antar-replikasi
+(B) memakai \texttt{ddof=1}, yang tak bias untuk $\Var(\bar X)$. Nilai $s$ di dalam statistik skewness $g$ memakai
+\texttt{ddof=0} agar sesuai dengan definisi $\frac1R$-nya. Varians pada dekomposisi C3 memakai \texttt{ddof=0},
+sehingga $\widehat\MSE=\widehat\Var_0+\widehat\Bias^2$ berlaku sebagai identitas eksak (terverifikasi hingga
+$10^{-15}$). Pada $R\ge2000$ kedua konvensi berbeda paling banyak dengan faktor $1{,}0005$.
+
+\emph{Toleransi.} Setiap prediksi disertai galat baku MC yang ditetapkan sebelumnya: $\sqrt{\Var/R}$ untuk
+rata-rata; $\Var\sqrt{2/(R-1)}$ (relatif $3{,}2\%$ pada $R=2000$) untuk varians $\bar X$ normal, diperbesar oleh
+kurtosis berlebih $\kappa$ untuk data Bernoulli, $\Var\sqrt{2/(R-1)+\kappa/R}$; $\approx\sqrt{6/R}=0{,}055$ untuk
+skewness; dan $\sqrt{\alpha(1-\alpha)/R}=0{,}0049$ untuk laju penolakan. Hasil di luar $\pm2$ galat baku dilaporkan
+sebagaimana adanya.
+
+\emph{Pengaturan.} B: $R=2000$, $n\in\{5,30,100\}$, $\mathcal N(10,4^2)$ dan Bernoulli$(0{,}1)$.
+C: $R=5000$, $n\in\{5,50\}$, $\mu=5$, P1 $m_0=0$, P2 $m_0=5$. D: $R=2000$, $n\in\{25,100\}$,
+$\mu\in\{10,11\}$. E: $R=2000$, $n=50$, $p=0{,}7$, langkah grid $\theta$ sebesar $0{,}001$. Perangkat lunak:
+Python~3.12, NumPy~2.5, Matplotlib~3.11, pandas~3.1 (hanya untuk tabel).
+
+% =====================================================================
+\section{Hasil dan Analisis}\label{sec:results}
+
+\subsection{Masalah A: base rate menentukan posterior}
+Nilai hasil perhitungan sesuai dengan derivasi: $P(A)=0{,}0974$, $P(D\mid A)=0{,}1951$. Klaim ``sensitivitas
+95\% berarti peluang kerusakan 95\% saat alarm berbunyi'' \textbf{ditolak}: klaim itu membaca $P(D\mid A)$ dari
+$P(A\mid D)$ dan mengabaikan prior~\cite{barhillel1980}. Per 10\,000 periode, 200 periode mengandung kerusakan
+dan menghasilkan 190 alarm; 9\,800 periode normal menghasilkan 784 alarm palsu, sehingga hanya $190/974=19{,}5\%$
+alarm yang benar-benar kerusakan. Kedua angka baru akan sama pada $\pi=0{,}615$.
+
+Gambar~\ref{fig:a3} memplot \eqref{eq:fpi} pada 200 nilai prior berjarak logaritmik. Untuk $\pi\lesssim0{,}01$
+kurva berimpit dengan $\Lambda\pi$ ($P(D\mid A)=0{,}0117$ pada $\pi=0{,}001$): alarm palsu mendominasi dan nilai
+informasi alarm sebanding dengan base rate. Alarm benar dan alarm palsu seimbang pada $\pi^\ast=0{,}0777$. Di atas
+titik itu, kecekungan membuat kurva jenuh ($0{,}748$ pada $\pi=0{,}2$). Sensor yang sama menghasilkan posterior
+antara 1\% dan 75\% hanya karena perbedaan $\pi$.
+
+Alarm kedua menaikkan posterior menjadi $0{,}7421$, baik melalui perkalian $\Lambda^2$ maupun pembaruan
+berurutan. Asumsi independensi bersyarat gagal untuk satu sensor yang alarm palsunya punya penyebab menetap,
+misalnya interferensi elektromagnetik atau debu pada elemen sensor: maka $P(A_2\mid A_1,D^c)\gg0{,}08$, rasio
+gabungan efektif di bawah $141$, dan angka $0{,}742$ melebih-lebihkan bukti. Pada batas galat yang sepenuhnya
+berulang, posterior tetap $0{,}195$.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\columnwidth]{A3_posterior_vs_prior.png}
+\caption{Posterior $P(D\mid A)$ terhadap prior (sumbu log). Putus-putus: aproksimasi prior kecil $\Lambda\pi$;
+titik-titik: garis tanpa informasi $P(D\mid A)=\pi$.}
+\label{fig:a3}
+\end{figure}
+
+\subsection{Masalah B: apa yang dikatakan CLT dan apa yang tidak}
+Tabel~\ref{tab:b} membandingkan simulasi dengan teori. Untuk data normal, setiap rata-rata berada dalam satu galat
+baku dari 10 dan setiap rasio varians berada di $[0{,}955;\,1{,}016]$, di dalam pita prediksi $1\pm0{,}06$, tanpa
+pola tanda yang mengarah ke bias. Sisa selisihnya adalah galat MC dalam mengestimasi $\Var(\bar X)$ dari $R$
+replikasi: galat itu mengecil sebanding $1/\sqrt R$, bukan terhadap $n$. Histogram (di notebook) sudah sesuai
+dengan $\mathcal N(10,16/n)$ pada $n=5$, karena hasil ini eksak.
+
+Untuk data Bernoulli, skewness $g$ berada dalam $0{,}03$ dari $\gamma$ pada setiap $n$ dan meluruh sebanding
+$1/\sqrt n$ (Gambar~\ref{fig:b3}). Pada $n=5$ terdapat 1227 replikasi yang seluruhnya nol, sedangkan ekspektasinya
+1181 ($z\approx2{,}1$). Kelebihan ini menggeser rata-rata menjadi $0{,}0932$ ($z=-2{,}27$) dan rasio varians menjadi
+$0{,}936$ ($z$ terkoreksi kurtosis $-1{,}65$). Kode yang sama mereproduksi teori pada $n=30$, $100$, dan pada kasus
+normal, sehingga simpangan ini kami atribusikan ke derau MC; satu kejadian $2\sigma$ di antara sekitar selusin
+perbandingan memang wajar terjadi. Pada $n=5$, $\bar X$ hanya mengambil enam nilai dengan 61\% massa di 0, sehingga
+$\mathcal N(0{,}1;\,0{,}018)$ tidak cocok; pada $n=100$ kurva normal mengikuti histogram dengan sisa skewness
+$0{,}24$, konsisten dengan batas Berry--Esseen sebesar $0{,}13$.
+
+Pernyataan ``jika $n$ besar, data asli menjadi berdistribusi normal'' \textbf{ditolak}. Data mentah gabungan tetap
+hanya punya dua nilai dan skewness $2{,}80$; $2{,}64$; $2{,}66$ (populasi $2{,}667$) pada $n=5,30,100$; yang berubah
+hanya distribusi $\bar X$. Untuk populasi normal, $\bar X$ normal secara eksak untuk setiap $n$; untuk populasi
+lain, CLT adalah limit bagi rata-rata terstandardisasi dari data i.i.d.\ bervarians hingga~\cite{wasserman2004all},
+dengan galat pada $n$ hingga yang bergantung pada skewness dan dukungan lattice, dan gagal sama sekali untuk,
+misalnya, data Cauchy.
+
+\begin{table}[t]
+\caption{Distribusi sampling $\bar X$ ($R=2000$). Nilai teori dalam kurung.}
+\label{tab:b}
+\centering\small
+\setlength{\tabcolsep}{3.5pt}
+\begin{tabular}{@{}llccc@{}}
+\toprule
+Populasi & $n$ & rata-rata $\bar x$ & $\Var(\bar x)$, \texttt{ddof=1} & skewness $g$ \\
+\midrule
+$\mathcal N(10,4^2)$ & 5   & 9,992 (10) & 3,252 (3,200) & \\
+                     & 30  & 10,008 (10) & 0,5095 (0,5333) & \\
+                     & 100 & 10,009 (10) & 0,1601 (0,1600) & \\
+\midrule
+Bern$(0{,}1)$ & 5   & 0,0932 (0,1) & 0,01684 (0,01800) & 1,214 (1,193) \\
+              & 30  & 0,1016 (0,1) & 0,00314 (0,00300) & 0,497 (0,487) \\
+              & 100 & 0,1004 (0,1) & 0,00093 (0,00090) & 0,237 (0,267) \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure*}[t]
+\centering
+\includegraphics[width=\textwidth]{B3_bernoulli_xbar_hist.png}
+\caption{Distribusi sampling $\bar X$ untuk data Bernoulli$(0{,}1)$. Bin diselaraskan dengan lattice
+$\{0,\frac1n,\dots\}$; kurva adalah aproksimasi normal $\mathcal N(0{,}1;\,0{,}09/n)$.}
+\label{fig:b3}
+\end{figure*}
+
+\begin{figure*}[t]
+\centering
+\includegraphics[width=\textwidth]{E2_kl_and_cross_entropy.png}
+\caption{Kiri: $\KL(P\|Q_\theta)$ untuk $P=\text{Bernoulli}(0{,}7)$ beserta aproksimasi kuadratiknya (Fisher).
+Kanan: rata-rata cross-entropy empiris atas $R=2000$ replikasi ($n=50$), empat kurva replikasi tunggal dengan
+minimum di $\bar x_r$ (tanda tegak), cross-entropy populasi, dan histogram $\hat\theta_r$.}
+\label{fig:e2}
+\end{figure*}
+
+\subsection{Masalah C: MAP menukar bias dengan varians}
+Tabel~\ref{tab:c} memuat hasil C3; nilai sebenarnya $\mu=5$ di setiap baris. Setiap bias berada dalam $0{,}91$
+galat baku dan setiap MSE dalam $1{,}35$ galat baku dari teori. Karena semua estimator pada $n$ yang sama adalah
+fungsi dari $\bar x_r$ yang sama, galat MC-nya berkorelasi: pada $n=50$ varians sampel $\bar x$ keluar $2{,}4\%$
+lebih rendah, dan hal itu terlihat di semua baris $n=50$; di bawah P2 rasio MSE hasil simulasi sama persis dengan
+$w^2$.
+
+Dengan prior yang akurat (P2), MAP punya MSE lebih kecil pada kedua ukuran sampel ($0{,}247$ vs $0{,}801$ pada
+$n=5$). Dengan prior yang meleset lima satuan (P1), MAP kalah: MSE-nya $6{,}5\times$ MSE MLE pada $n=5$, dengan
+$\Bias^2$ menyumbang 95\% MSE, dan $2{,}6\times$ pada $n=50$. Menaikkan $n$ mengecilkan bobot prior $1-w$ dari
+$0{,}444$ menjadi $0{,}074$. Gambar~\ref{fig:c3} menyapu offset prior: simulasi dan teori memotong garis 1 tepat pada
+batas dari \eqref{eq:crossover}, yaitu $|m_0-\mu|=1{,}67$ ($n=5$) dan $1{,}44$ ($n=50$).
+
+Pernyataan ``MAP selalu lebih baik daripada MLE'' karena itu \textbf{ditolak}; P1 adalah contoh tandingannya.
+Simulasi ini punya batas yang jelas. Simulasi bisa membantah klaim universal, tetapi tidak bisa membuktikannya:
+wilayah tempat MAP menang untuk semua offset berasal dari \eqref{eq:crossover}, bukan dari 13 titik simulasi. Semua
+MSE bersyarat pada $\mu=5$ yang tetap, padahal dalam praktik $\mu$ tidak diketahui. Dengan kriteria lain, yaitu
+risiko Bayes ketika $\mu$ diambil dari prior, MAP (di sini sama dengan rata-rata posterior) menang:
+$(n/\sigma^2+1/\tau^2)^{-1}=0{,}444<0{,}8$ pada $n=5$. Hasil ini hanya berlaku untuk model normal, $\sigma^2$
+diketahui, prior konjugat, dan loss kuadrat; di dekat batas, tanda selisih MSE tidak dapat dipastikan dengan
+$R=5000$.
+
+\begin{table}[t]
+\caption{Bias dan MSE MLE dan MAP, $\mu$ sebenarnya $=5$, $R=5000$. Nilai teori dalam kurung.}
+\label{tab:c}
+\centering\small
+\setlength{\tabcolsep}{4pt}
+\begin{tabular}{@{}llcc@{}}
+\toprule
+$n$ & Estimator & Bias & MSE \\
+\midrule
+5  & MLE               & $0{,}004$ ($0$)          & $0{,}801$ ($0{,}800$) \\
+   & MAP, P1 ($m_0=0$) & $-2{,}220$ ($-2{,}222$)  & $5{,}175$ ($5{,}185$) \\
+   & MAP, P2 ($m_0=5$) & $0{,}002$ ($0$)          & $0{,}247$ ($0{,}247$) \\
+\midrule
+50 & MLE               & $0{,}004$ ($0$)          & $0{,}0781$ ($0{,}0800$) \\
+   & MAP, P1 ($m_0=0$) & $-0{,}367$ ($-0{,}370$)  & $0{,}2017$ ($0{,}2058$) \\
+   & MAP, P2 ($m_0=5$) & $0{,}003$ ($0$)          & $0{,}0670$ ($0{,}0686$) \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\columnwidth]{C3_mse_ratio_vs_prior_offset.png}
+\caption{$\MSE_{\text{MAP}}/\MSE_{\text{MLE}}$ terhadap offset prior $m_0-\mu$. Garis: teori; titik: simulasi
+yang memakai ulang data C3; arsiran: wilayah \eqref{eq:crossover} tempat MAP menang.}
+\label{fig:c3}
+\end{figure}
+
+\subsection{Masalah D: ukuran uji, daya uji, dan apa yang bisa disimpulkan}
+Sampel D1 memberikan $\bar x=9{,}761$, $z=-0{,}299$, $p=0{,}765$: $H_0$ gagal ditolak. Tabel~\ref{tab:d}
+merangkum D2 dan D3. Pada $n=100$ laju penolakan di bawah $H_0$ adalah $0{,}0510$ ($z=+0{,}21$). Pada $n=25$
+lajunya $0{,}0385$ ($z=-2{,}36$), \emph{di luar} pita prediksi $0{,}05\pm2\,\text{SE}_{\text{MC}}$. Kami
+melaporkannya tanpa penyesuaian dan memeriksanya dengan tiga cara: 2000 nilai $z$ punya rata-rata $-0{,}004$ dan
+varians $0{,}955$ (kekurangan $1{,}4\sigma$ yang juga menipiskan ekor); histogram nilai-$p$ datar kecuali bin
+pertama; dan memperpanjang aliran bilangan acak yang sama hingga $R=10^5$ memberikan $0{,}0498$ ($z=-0{,}26$).
+Jumlah penolakan berdistribusi Binomial$(R,\alpha)$ dengan simpangan baku $9{,}7$ di sekitar 100, sehingga proporsi
+pada $R$ hingga tidak harus tepat $0{,}05$; pembulatan 1,96 hanya menyumbang $4\times10^{-6}$.
+
+Di bawah $\mu=11$, daya uji hasil simulasi sesuai dengan $\pi(11)$ dalam satu galat baku pada kedua $n$
+(Gambar~\ref{fig:d3}). Efeknya tetap ($d=(\mu-\mu_0)/\sigma=0{,}25$) sedangkan $\delta\propto\sqrt n$, sehingga
+melipatempatkan $n$ melipattigakan daya uji dari $0{,}24$ menjadi $0{,}72$. Di antara sampel $n=25$ yang menolak
+$H_0$, rata-rata estimasinya $\bar x=12{,}02$, dua kali pergeseran sebenarnya, karena penolakan mensyaratkan
+$|\bar x-10|>1{,}57$; hasil signifikan dari uji berdaya rendah membesar-besarkan efek (galat tipe
+M~\cite{gelman2014beyond}).
+
+Gagal menolak $H_0$ bukan bukti bahwa $H_0$ benar: pada $n=25$, $H_0$ salah tetapi 76,4\% sampel gagal
+menolaknya. Interval D1 $9{,}76\pm1{,}57=[8{,}19;\,11{,}33]$ memuat 10 maupun 11, dan $p=0{,}765$ bukan
+$P(H_0\mid\text{data})$~\cite{wasserstein2016asa}. Signifikansi statistik bergantung pada $\delta$, yang
+mencampurkan besar efek dengan $n$: efek $d=0{,}25$ yang sama signifikan pada 24\% sampel di $n=25$ dan 72\% di
+$n=100$, dan pergeseran hanya $0{,}1$ pada $n=10^4$ punya daya uji yang sama dengan pergeseran 1 pada $n=100$.
+Apakah pergeseran 1 penting adalah pertanyaan domain (masih di dalam toleransi $\pm2$, tetapi di luar toleransi
+$\pm0{,}5$), dan dijawab dengan estimasi efek beserta interval kepercayaannya, bukan dengan $p$.
+
+\begin{table}[t]
+\caption{Laju penolakan uji $Z$ dua arah, $R=2000$, $\alpha=0{,}05$.}
+\label{tab:d}
+\centering\small
+\setlength{\tabcolsep}{4pt}
+\begin{tabular}{@{}lcccc@{}}
+\toprule
+$n$ & laju, $\mu=10$ & $z$ thd.\ $\alpha$ & laju, $\mu=11$ & $\pi(11)$ \\
+\midrule
+25  & 0,0385 & $-2{,}36$ & 0,2360 & 0,2395 \\
+100 & 0,0510 & $+0{,}21$ & 0,7155 & 0,7054 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\columnwidth]{D3_power_curve.png}
+\caption{Daya uji teoretis $\pi(\mu)$ untuk $n=25$ dan $100$ beserta empat laju penolakan hasil simulasi
+($\pm2$ galat baku).}
+\label{fig:d3}
+\end{figure}
+
+\subsection{Masalah E: meminimalkan cross-entropy sama dengan maximum likelihood}
+Pada grid 99 titik $p\in\{0{,}01,\dots,0{,}99\}$, $H$ mencapai puncak di $p=0{,}50$ dengan $H=0{,}693147=\ln2$
+hingga presisi mesin (Gambar~\ref{fig:e1}); kemiringan numeriknya berganti tanda antara $0{,}49$ ($+0{,}040$) dan
+$0{,}51$ ($-0{,}040$).
+
+Untuk E2(b), 2000 nilai MLE punya rata-rata $0{,}7010$; simpangan bakunya $0{,}0669$ dibanding teori $0{,}0648$,
+kelebihan $2{,}0\sigma$ yang dilaporkan apa adanya. Rata-rata cross-entropy empiris mencapai minimum grid di
+$0{,}701$, sama dengan rata-rata MLE hingga resolusi grid, dan setiap dari 2000 kurva replikasi tunggal
+minimum tepat di $\bar x_r$ miliknya (Gambar~\ref{fig:e2}). Cross-entropy di dalam sampel pada MLE rata-rata
+$0{,}5992$, di bawah $H(P)=0{,}6109$; cross-entropy sebenarnya dari model hasil fit rata-rata $0{,}6221$, di atasnya;
+rata-rata $\KL(P\|Q_{\hat\theta})=0{,}0113$ dibanding prediksi $0{,}0100$. Ketiga simpangan sebanding dengan
+kelebihan $6{,}5\%$ pada $\Var(\hat\theta)$, dan selisih latih--uji $0{,}023$ dekat dengan $1/n=0{,}02$.
+
+Klaim bahwa KL adalah ``metrik jarak yang sah seperti jarak Euclid'' \textbf{ditolak}. Sifat non-negatif dan
+$\KL=0\iff P=Q$ memang berlaku, tetapi untuk $P=\text{Bern}(0{,}7)$ dan $Q=\text{Bern}(0{,}2)$,
+$\KL(P\|Q)=0{,}5827\ne\KL(Q\|P)=0{,}5341$ nats, sedangkan jarak Euclid bernilai $0{,}7071$ di kedua arah.
+Ketaksamaan segitiga juga gagal: dengan $M=\text{Bern}(0{,}45)$, $\KL(P\|M)+\KL(M\|Q)=0{,}2863<0{,}5827$. Secara
+lokal KL berperilaku seperti jarak kuadrat, dan jarak kuadrat melanggar ketaksamaan segitiga. KL adalah
+divergensi; $\sqrt{\text{JS}}$ adalah salah satu alternatif simetris yang merupakan metrik~\cite{endres2003new}.
+Asimetri ini berdampak dalam praktik: MLE meminimalkan arah maju $\KL(P\|Q_\theta)$, yang menghukum model yang
+memberi probabilitas kecil di tempat data muncul.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\columnwidth]{E1_bernoulli_entropy.png}
+\caption{Entropi Bernoulli pada grid 99 titik; maksimum $\ln2$ di $p=0{,}5$.}
+\label{fig:e1}
+\end{figure}
+
+% =====================================================================
+\section{Keterbatasan}\label{sec:limits}
+\emph{Simulasi berhingga.} Setiap perbandingan membawa galat MC; dengan sekitar 40 perbandingan pada toleransi
+$\pm2$ galat baku, sekitar dua simpangan memang diharapkan, dan terjadi tiga kejadian (kelebihan sampel bernilai
+nol semua di B3 pada $n=5$, yang menggeser rata-rata dan jumlah nolnya sekaligus; D2 pada $n=25$; simpangan baku
+$\hat\theta$ di E2). Satu seed tetap hanya menunjukkan satu realisasi; perpanjangan $R=10^5$ di D2 adalah
+satu-satunya pemeriksaan multi-skala, dan simpangan lainnya tidak dijalankan ulang dengan $R$ lebih besar.
+
+\emph{Aliran bilangan acak bersama.} Memulai ulang setiap sub-bagian dengan seed 2026 membuat setiap sub-bagian
+dapat direproduksi sendiri-sendiri, tetapi memakai ulang aliran bilangan uniform yang sama, sehingga galat MC
+antar-sub-bagian berkorelasi. Tidak ada kesimpulan yang membandingkan sub-bagian pada tingkat derau.
+
+\emph{Cakupan model.} Semua kesimpulan berlaku untuk model yang dinyatakan: $\sigma$ diketahui, data normal atau
+Bernoulli, prior normal konjugat, loss kuadrat. Kesimpulan C4 dan D4 tentang MAP dan signifikansi tidak otomatis
+berlaku untuk likelihood yang salah spesifikasi, varians yang tidak diketahui (uji $t$), atau fungsi loss lain.
+
+\emph{Aproksimasi.} Galat baku MC untuk varians dan skewness memakai aproksimasi teori normal atau terkoreksi
+kurtosis, dan prediksi latih--uji $\frac{1}{2n}$ di E2 adalah ekspansi orde kedua.
+
+\emph{Simulasi dibanding pembuktian.} Simulasi mengonfirmasi contoh-contoh spesifik dari suatu derivasi. Pernyataan
+universal dalam laporan ini (syarat persilangan MAP--MLE, CLT, ketaksamaan Gibbs) bertumpu pada derivasi, bukan pada
+hasil simulasi.
+
+% =====================================================================
+\begin{thebibliography}{99}
+\bibitem{harris2020numpy}
+C.~R. Harris \emph{et~al.}, ``Array programming with NumPy,'' \emph{Nature}, vol.~585, no.~7825, pp.~357--362,
+2020, doi: 10.1038/s41586-020-2649-2.
+
+\bibitem{hunter2007matplotlib}
+J.~D. Hunter, ``Matplotlib: A 2D graphics environment,'' \emph{Comput. Sci. Eng.}, vol.~9, no.~3, pp.~90--95,
+2007, doi: 10.1109/MCSE.2007.55.
+
+\bibitem{shevtsova2011berry}
+I.~Shevtsova, ``On the absolute constants in the Berry--Esseen type inequalities for identically distributed
+summands,'' 2011, arXiv:1111.6554.
+
+\bibitem{shannon1948}
+C.~E. Shannon, ``A mathematical theory of communication,'' \emph{Bell Syst. Tech. J.}, vol.~27, no.~3,
+pp.~379--423, 1948, doi: 10.1002/j.1538-7305.1948.tb01338.x.
+
+\bibitem{cover2006elements}
+T.~M. Cover and J.~A. Thomas, \emph{Elements of Information Theory}, 2nd~ed. Hoboken, NJ, USA: Wiley, 2006,
+doi: 10.1002/047174882X.
+
+\bibitem{kullback1951}
+S.~Kullback and R.~A. Leibler, ``On information and sufficiency,'' \emph{Ann. Math. Statist.}, vol.~22, no.~1,
+pp.~79--86, 1951, doi: 10.1214/aoms/1177729694.
+
+\bibitem{akaike1974}
+H.~Akaike, ``A new look at the statistical model identification,'' \emph{IEEE Trans. Autom. Control}, vol.~19,
+no.~6, pp.~716--723, 1974, doi: 10.1109/TAC.1974.1100705.
+
+\bibitem{barhillel1980}
+M.~Bar-Hillel, ``The base-rate fallacy in probability judgments,'' \emph{Acta Psychol.}, vol.~44, no.~3,
+pp.~211--233, 1980, doi: 10.1016/0001-6918(80)90046-3.
+
+\bibitem{wasserman2004all}
+L.~Wasserman, \emph{All of Statistics: A Concise Course in Statistical Inference}. New York, NY, USA: Springer,
+2004, doi: 10.1007/978-0-387-21736-9.
+
+\bibitem{gelman2014beyond}
+A.~Gelman and J.~Carlin, ``Beyond power calculations: Assessing type S (sign) and type M (magnitude) errors,''
+\emph{Perspect. Psychol. Sci.}, vol.~9, no.~6, pp.~641--651, 2014, doi: 10.1177/1745691614551642.
+
+\bibitem{wasserstein2016asa}
+R.~L. Wasserstein and N.~A. Lazar, ``The ASA statement on $p$-values: Context, process, and purpose,''
+\emph{Amer. Statist.}, vol.~70, no.~2, pp.~129--133, 2016, doi: 10.1080/00031305.2016.1154108.
+
+\bibitem{endres2003new}
+D.~M. Endres and J.~E. Schindelin, ``A new metric for probability distributions,'' \emph{IEEE Trans. Inf.
+Theory}, vol.~49, no.~7, pp.~1858--1860, 2003, doi: 10.1109/TIT.2003.813506.
+\end{thebibliography}
+
+% =====================================================================
+% Lampiran A: halaman terpisah, di luar batas 6 halaman
+% =====================================================================
+\clearpage
+\onecolumn
+\section*{Lampiran A. Formulir Deklarasi Penggunaan AI}
+
+\noindent Nama / NIM: M. Ilyas Tri Khaqiqi / 23526019
+
+\noindent Jurusan / Fakultas: Teknik Informatika / Sekolah Teknik Elektro dan Informatika (STEI)
+
+\medskip
+\noindent Isi setiap baris. Tulis ``tidak digunakan'' jika Anda tidak memakai AI. Deklarasi yang jujur tidak
+mengurangi nilai.
+
+\medskip
+{\small
+\renewcommand{\arraystretch}{1.35}
+\noindent\begin{tabularx}{\textwidth}{@{}>{\raggedright\arraybackslash}p{2.1cm}
+  >{\raggedright\arraybackslash}p{2.4cm}
+  >{\raggedright\arraybackslash}X
+  >{\raggedright\arraybackslash}X
+  >{\raggedright\arraybackslash}X@{}}
+\toprule
+Bagian & Alat AI (nama/versi) atau ``tidak digunakan'' & Jenis bantuan & Cara saya memverifikasi keluaran &
+Kontribusi saya sendiri \\
+\midrule
+Masalah A (Bayes) & Claude (Anthropic), Claude Code; model Claude Sonnet~5.5 dan Claude Opus~5.5 &
+Menyusun draf derivasi (probabilitas total, Bayes, bentuk odds, perkalian LR dua alarm), kode tervektorisasi, dan
+teks interpretasi. &
+Memeriksa derivasi dan cara kerjanya, serta memastikan implementasi dan cara implementasinya sudah benar. &
+Memberikan materi tugas; turut andil dalam perhitungan secara manual; memverifikasi cara kerja dan implementasinya. \\
+\midrule
+Masalah B (CLT) & sama seperti di atas &
+Menyusun draf derivasi B1, kode simulasi, analisis toleransi MC, dan interpretasi B4. &
+Memeriksa derivasi dan cara kerjanya, serta memastikan implementasi dan cara implementasinya sudah benar. & Memberikan materi tugas; turut andil dalam perhitungan secara manual; memverifikasi cara kerja dan implementasinya. \\
+\midrule
+Masalah C (MLE/MAP) & sama seperti di atas &
+Menyusun draf derivasi C1--C2, syarat persilangan MAP vs MLE, kode simulasi, dan interpretasi C4. &
+Memeriksa derivasi dan cara kerjanya, serta memastikan implementasi dan cara implementasinya sudah benar. & Memberikan materi tugas; turut andil dalam perhitungan secara manual; memverifikasi cara kerja dan implementasinya. \\
+\midrule
+Masalah D (uji hipotesis) & sama seperti di atas &
+Menyusun draf implementasi $\Phi$ lewat \texttt{math.erf}, derivasi daya uji, kode simulasi, pemeriksaan robustness
+$R=10^5$, dan interpretasi D4. &
+Memeriksa derivasi dan cara kerjanya, serta memastikan implementasi dan cara implementasinya sudah benar. & Memberikan materi tugas; turut andil dalam perhitungan secara manual; memverifikasi cara kerja dan implementasinya. \\
+\midrule
+Masalah E (Teori Informasi) & sama seperti di atas &
+Menyusun draf derivasi E1--E3, analisis cross-entropy latih/uji, kode simulasi, dan contoh tandingan E3. &
+Memeriksa derivasi dan cara kerjanya, serta memastikan implementasi dan cara implementasinya sudah benar. & Memberikan materi tugas; turut andil dalam perhitungan secara manual; memverifikasi cara kerja dan implementasinya. \\
+\midrule
+Kode/notebook & sama seperti di atas &
+Menulis skrip pembangun notebook dan semua sel kode; menjalankan notebook dan memeriksa gambar. &
+Memverifikasi implementasi setiap problem (baris A sampai E). & Turut andil dalam pembuatan kode. \\
+\midrule
+Laporan PDF & sama seperti di atas &
+Menyusun draf laporan IEEE ini dalam LaTeX (versi Inggris dan terjemahan Indonesia) dari hasil notebook;
+memverifikasi DOI referensi melalui doi.org/Crossref. &
+Memeriksa PDF hasil kompilasi dan meminta perbaikan. & Turut andil dalam pembuatan laporan PDF. \\
+\bottomrule
+\end{tabularx}
+}
+
+\bigskip
+\noindent\textbf{Pernyataan:} Saya menyatakan bahwa deklarasi ini benar, bahwa saya memahami semua derivasi, kode,
+dan interpretasi yang saya kumpulkan, dan bahwa saya dapat menjelaskannya tanpa bantuan AI dalam UAS tertulis.
+
+\bigskip
+\begin{flushright}
+\begin{tabular}{@{}c@{}}
+Bandung, 4 Desember 2026\\[4pt]
+\includegraphics[height=1.9cm]{signature.png}\\[2pt]
+M. Ilyas Tri Khaqiqi
+\end{tabular}
+\end{flushright}
+
+\end{document}
